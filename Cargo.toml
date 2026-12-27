@@ -1,0 +1,25 @@
+[package]
+name = "sodium-rust-horizon"
+version = "0.2.0"
+edition = "2021"
+publish = false
+description = "Portable voxel optimizations and a 64-bit Peak/Horizon entity-culling mod"
+license = "BSD-3-Clause"
+
+[dependencies]
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }
+
+[package.metadata.horizon]
+# Peak's horizon/ENGINE pin. cargo-horizon-mod fetches the matching signed SDK.
+sdk = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[workspace]
+# The source-local core crate is independently testable without fetching the mod SDK.
+exclude = ["src/core", ".horizon"]

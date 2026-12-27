@@ -1,0 +1,16 @@
+id = "sodium_rust"
+name = "Sodium Rust"
+version = "0.2.0"
+description = "Conservative entity culling and portable voxel optimization algorithms for Peak/Horizon."
+authors = []
+license = "BSD-3-Clause"
+api = "0.2"
+side = "client"
+capabilities = ["registries"]
+
+# Native source packages are compiled by the Horizon launcher for this exact
+# Peak/Horizon build. The mixin revision is the one pinned by that SDK.
+[native]
+game = "26.3"
+horizon = "c666da0ce8ba97d5542e9d321d40f9df10455e29"
+mixins = "4b21053b491513f3991272cca1898e39889de06c"

@@ -1,0 +1,8 @@
+/target/
+/src/core/target/
+/src/core/Cargo.lock
+/.horizon/
+**/*.hmod
+**/mod.wasm
+**/*.hnmod
+.DS_Store

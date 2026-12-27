@@ -1,0 +1,10 @@
+[package]
+name = "sodium-core"
+version = "0.2.0"
+edition = "2021"
+publish = false
+description = "Dependency-free, architecture-independent voxel optimization algorithms"
+license = "BSD-3-Clause"
+
+[lib]
+crate-type = ["rlib"]

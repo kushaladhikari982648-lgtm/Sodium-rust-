@@ -1,0 +1,8 @@
+{
+  "sodium_rust.entity_frustum": "Entity frustum culling",
+  "sodium_rust.entity_frustum.about": "Skip living entities whose complete bounds are outside the view frustum.",
+  "sodium_rust.entity_occlusion": "Entity occlusion culling",
+  "sodium_rust.entity_occlusion.about": "Skip entities only when every bounding-box ray is blocked by solid geometry.",
+  "sodium_rust.entity_distance": "Entity distance culling (128 blocks)",
+  "sodium_rust.entity_distance.about": "Optional render-only distance limit. Gameplay and entity ticking are unchanged."
+}
