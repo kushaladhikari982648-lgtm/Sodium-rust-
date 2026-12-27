@@ -1,0 +1,50 @@
+name: Build sodium rust alpha
+
+on:
+  push:
+    branches:
+      - arena/ce6d80d0-sodium-rust
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build and validate .hmod
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out Sodium Rust
+        uses: actions/checkout@v4
+
+      - name: Install the Horizon-pinned Rust toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.99.1
+
+      - name: Install the pinned Horizon mod tool
+        run: >-
+          cargo install --locked
+          --git https://github.com/horizon-rust/horizon
+          --rev c666da0ce8ba97d5542e9d321d40f9df10455e29
+          cargo-horizon-mod
+
+      - name: Test the portable core
+        run: cargo test --manifest-path src/core/Cargo.toml
+
+      - name: Build and validate the native source package
+        run: |
+          cargo horizon-mod build
+          cargo horizon-mod check target/horizon-mod/sodium_rust.hmod
+
+      - name: Record the package checksum
+        run: sha256sum target/horizon-mod/sodium_rust.hmod
+
+      - name: Upload the downloadable mod artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sodium-rust-alpha
+          path: target/horizon-mod/sodium_rust.hmod
+          if-no-files-found: error
+          retention-days: 30

@@ -48,6 +48,21 @@ client settings:
 The hook uses public `ClientHost` reads and `level_clip`; it does not use server-only line-of-sight
 calls. Cancellation is render-only.
 
+## Download the alpha artifact
+
+The **Build sodium rust alpha** workflow in GitHub Actions builds and validates the native source
+package with the pinned `cargo-horizon-mod` tool, then uploads it as the `sodium-rust-alpha`
+artifact. To download it:
+
+1. Open the repository's [Actions tab](https://github.com/kushaladhikari982648-lgtm/Sodium-rust-/actions).
+2. Open a successful **Build sodium rust alpha** run.
+3. Download **sodium-rust-alpha** from the run's **Artifacts** section and extract the ZIP.
+   The downloadable file is `sodium_rust.hmod`.
+
+The workflow can also be started manually from **Actions → Build sodium rust alpha → Run workflow**.
+Artifacts are retained for 30 days after the run. This is still a native source package: the
+Horizon launcher must compile it, and on-device compatibility has not been tested.
+
 ## Feature and platform boundary
 
 | Feature | Status |
