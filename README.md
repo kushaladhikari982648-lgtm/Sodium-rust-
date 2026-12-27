@@ -59,7 +59,8 @@ artifact. To download it:
 3. Download **sodium-rust-alpha** from the run's **Artifacts** section and extract the ZIP.
    The downloadable file is `sodium_rust.hmod`.
 
-The workflow can also be started manually from **Actions → Build sodium rust alpha → Run workflow**.
+The workflow runs automatically on pushes to this branch. The manual **Run workflow** button appears
+only after the workflow file is merged into the default branch.
 Artifacts are retained for 30 days after the run. This is still a native source package: the
 Horizon launcher must compile it, and on-device compatibility has not been tested.
 
