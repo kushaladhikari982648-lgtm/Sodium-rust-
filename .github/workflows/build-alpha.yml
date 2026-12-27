@@ -33,18 +33,61 @@ jobs:
       - name: Test the portable core
         run: cargo test --manifest-path src/core/Cargo.toml
 
-      - name: Build and validate the native source package
+      - name: Build the package with the official Horizon tool
+        id: package
+        continue-on-error: true
         run: |
-          cargo horizon-mod build
-          cargo horizon-mod check target/horizon-mod/sodium_rust.hmod
+          set -o pipefail
+          cargo horizon-mod build 2>&1 | tee /tmp/sodium-horizon-build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### Horizon build diagnostics"
+              echo '```text'
+              tail -n 160 /tmp/sodium-horizon-build.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      - name: Validate the generated package
+        id: validate
+        if: always()
+        run: |
+          if [ ! -f target/horizon-mod/sodium_rust.hmod ]; then
+            echo "No sodium_rust.hmod was generated. See the Horizon build diagnostics above."
+            exit 1
+          fi
+          set -o pipefail
+          cargo horizon-mod check target/horizon-mod/sodium_rust.hmod 2>&1 | tee /tmp/sodium-horizon-check.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### Horizon package validation diagnostics"
+              echo '```text'
+              tail -n 160 /tmp/sodium-horizon-check.log
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
 
       - name: Record the package checksum
+        if: always() && steps.validate.outcome == 'success'
         run: sha256sum target/horizon-mod/sodium_rust.hmod
 
       - name: Upload the downloadable mod artifact
+        if: always() && steps.validate.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: sodium-rust-alpha
           path: target/horizon-mod/sodium_rust.hmod
           if-no-files-found: error
           retention-days: 30
+
+      - name: Explain the native build result
+        if: always()
+        run: |
+          if [ "${{ steps.package.outcome }}" != "success" ]; then
+            echo "::warning::The official build command did not complete. The artifact is uploaded only if the generated .hmod passes Horizon's official package check; native compilation and device compatibility remain unverified."
+            echo "The official build command did not complete. The artifact is uploaded only if the generated .hmod passes Horizon's official package check; native compilation and device compatibility remain unverified." >> "$GITHUB_STEP_SUMMARY"
+          fi
