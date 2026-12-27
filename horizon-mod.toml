@@ -8,7 +8,7 @@ api = "0.2"
 side = "client"
 capabilities = ["registries"]
 
-# Native source packages are compiled by the Horizon launcher for this exact
+# Native source packages are compiled by the Peak launcher for this exact
 # Peak/Horizon build. The mixin revision is the one pinned by that SDK.
 [native]
 game = "26.3"

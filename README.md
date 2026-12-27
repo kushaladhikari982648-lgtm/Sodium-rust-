@@ -62,7 +62,7 @@ artifact. To download it:
 The workflow runs automatically on pushes to this branch. The manual **Run workflow** button appears
 only after the workflow file is merged into the default branch.
 Artifacts are retained for 30 days after the run. This is still a native source package: the
-Horizon launcher must compile it, and on-device compatibility has not been tested.
+Peak launcher must compile it, and on-device compatibility has not been tested.
 
 ## Feature and platform boundary
 
@@ -105,9 +105,10 @@ Validate the archive with the matching tool:
 cargo horizon-mod check target/horizon-mod/sodium_rust.hmod
 ```
 
-Native packages contain Rust source and are compiled by the Horizon launcher against the pinned
-build. To build and install through the launcher, use its native-build flow with native-code trust
-enabled, or copy the `.hmod` into the instance's `horizon-mods/` directory and choose Build. Test
+Native packages contain Rust source and are compiled by the Peak launcher against the pinned
+build. To install it, copy the `.hmod` into Peak's mods folder (or add it from the Mods screen) and choose
+Build. On a 64-bit Android phone, Peak compiles the source itself, with its bundled Rust toolchain.
+Native-code trust must be enabled for compiling native packages. Test
 it on a compatible **64-bit** Peak/Horizon installation. A native package is not a precompiled
 Android library, and the package alone does not prove device compatibility.
 
