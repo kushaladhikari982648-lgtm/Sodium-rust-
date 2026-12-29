@@ -50,7 +50,8 @@ jobs:
           git clone --quiet --filter=blob:none "$SILK_REPO" silk
           git -C silk checkout --quiet "$SILK_COMMIT"
           echo "upstream: $(git -C silk log -1 --format='%h %s')"
-          git -C silk apply --verbose patches/*.patch
+          # (absolute path: git -C changes directory before it resolves the patch argument)
+          git -C silk apply --verbose "${GITHUB_WORKSPACE}"/patches/*.patch
           echo "--- what the patch changed:"
           git -C silk diff --stat
 

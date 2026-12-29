@@ -1,4 +1,4 @@
-From e39a1a0199c06024cb51eee75a97d7d1ce95724d Mon Sep 17 00:00:00 2001
+From 54d4a66ca7bbf18aad794633e8bcedd49a0928c2 Mon Sep 17 00:00:00 2001
 From: Arena Agent <agent@arena.ai>
 Date: Tue, 29 Dec 2026 17:53:03 +0000
 Subject: [PATCH] android: build 32-bit ARM (armeabi-v7a) and verify the ABIs
@@ -13,13 +13,15 @@ Android refuses to install an APK that has no library for the device's ABI (INST
 - tools/apk_abis.py: the checker on its own (stdlib only) - lists the ABIs, what code they hold, what the APK can be installed on, and exits 1 when a required ABI is missing.
 - android/README.md and README.md: the 32-bit build, its limits (no Vulkan, ~2-3 GB of address space) and how to verify an APK.
 ---
- .github/workflows/android.yml                 | 32 +++++++++++----
- CMakeLists.txt                                | 24 +++++++++++
- README.md                                     |  2 +-
- android/README.md                             | 40 ++++++++++++++++++-
- android/app/build.gradle.kts                  |  7 ++--
- .../com/falcon/launcher/LauncherActivity.kt   |  9 ++++-
- 6 files changed, 99 insertions(+), 15 deletions(-)
+ .github/workflows/android.yml                 |  32 +++-
+ CMakeLists.txt                                |  24 +++
+ README.md                                     |   2 +-
+ android/README.md                             |  40 ++++-
+ android/app/build.gradle.kts                  |   7 +-
+ .../com/falcon/launcher/LauncherActivity.kt   |   9 +-
+ tools/apk_abis.py                             | 155 ++++++++++++++++++
+ 7 files changed, 254 insertions(+), 15 deletions(-)
+ create mode 100644 tools/apk_abis.py
 
 diff --git a/.github/workflows/android.yml b/.github/workflows/android.yml
 index 73ec4c8..916f3ae 100644
@@ -274,6 +276,167 @@ index 37b3f8b..ee5fdc6 100644
              }
              SkinManager.appendLaunchArgs(this, finalArgs)
              val intent = Intent(this, GameActivity::class.java).apply {
+diff --git a/tools/apk_abis.py b/tools/apk_abis.py
+new file mode 100644
+index 0000000..3c58af4
+--- /dev/null
++++ b/tools/apk_abis.py
+@@ -0,0 +1,155 @@
++#!/usr/bin/env python3
++"""Report the CPU architectures an Android APK can be installed on, and check that a build carries the ABIs it should.
++
++Android refuses an APK that has no library for the device's ABI ("INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract
++native libraries, res=-113"), and it does that from the `lib/<abi>/` folders inside the APK, so those folders are the
++whole answer to "will this run on a 32-bit phone?". A 64-bit-only APK - `lib/arm64-v8a/` and `lib/x86_64/` and nothing
++else - installs on phones whose user space is 64-bit and on no other device, however new the app is.
++
++The libraries are read out of the zip and their ELF headers inspected, because a folder named `armeabi-v7a` that holds a
++64-bit binary (a mis-set -DANDROID_ABI, a copied build directory) would otherwise pass and then fail to load on the
++device.
++
++  python3 tools/apk_abis.py app-debug.apk
++  python3 tools/apk_abis.py app-debug.apk --expect arm64-v8a,armeabi-v7a,x86_64
++  python3 tools/apk_abis.py app-debug.apk --expect armeabi-v7a --fail-on-extra
++
++Exit status: 0 when nothing is wrong, 1 when a requested ABI is missing, holds the wrong kind of code, or an ABI that
++was not asked for is present (with --fail-on-extra), 2 for a usage or read error. Only the standard library is used, so
++this runs anywhere Python 3 does (a desktop, CI, Termux).
++"""
++
++from __future__ import annotations
++
++import argparse
++import struct
++import sys
++import zipfile
++
++# e_machine (ELF header field 18) -> the name people use for it.
++MACHINES = {
++    3: "x86",
++    8: "mips",
++    40: "arm",
++    62: "x86-64",
++    183: "aarch64",
++}
++# The ABI folder Gradle names -> (ELF class, e_machine) every library in it must have. Android ABI names are the
++# contract: an armeabi-v7a folder holding AArch64 code is a bug, not a compatible alternative.
++ABI_CODE = {
++    "armeabi-v7a": (1, 40),
++    "arm64-v8a": (2, 183),
++    "x86": (1, 3),
++    "x86_64": (2, 62),
++}
++BITS = {1: 32, 2: 64}
++# In the order Android prefers them: a device with 64-bit user space installs the 64-bit library it finds, and a
++# 32-bit-only device can only install a 32-bit one.
++ABI_ORDER = ["arm64-v8a", "armeabi-v7a", "x86_64", "x86"]
++
++
++def elf_header(blob: bytes) -> tuple[int, int, str]:
++    """(class, machine, machine name) of an ELF file's first 20 bytes; (0, 0, "not an ELF file") otherwise."""
++    if len(blob) < 20 or blob[:4] != b"\x7fELF":
++        return 0, 0, "not an ELF file"
++    elf_class, data = blob[4], blob[5]
++    if data not in (1, 2):  # ELFDATA2LSB / ELFDATA2MSB
++        return elf_class, 0, "unknown byte order"
++    endian = "<" if data == 1 else ">"
++    (machine,) = struct.unpack(endian + "H", blob[18:20])
++    return elf_class, machine, MACHINES.get(machine, f"machine {machine}")
++
++
++def libraries(zf: zipfile.ZipFile) -> dict[str, list[tuple[str, int, int, str]]]:
++    """{abi: [(name, class, machine, machine name)]} for every lib/<abi>/ entry the APK holds."""
++    found: dict[str, list[tuple[str, int, int, str]]] = {}
++    for info in zf.infolist():
++        if not info.filename.startswith("lib/") or not info.filename.endswith(".so"):
++            continue
++        parts = info.filename.split("/")
++        if len(parts) != 3:  # lib/<abi>/<name>.so
++            continue
++        with zf.open(info) as f:
++            elf_class, machine, name = elf_header(f.read(20))
++        found.setdefault(parts[1], []).append((parts[2], elf_class, machine, name))
++    return found
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Report and check the ABIs an Android APK carries.")
++    ap.add_argument("apk", help="the .apk to inspect")
++    ap.add_argument("--expect", default="",
++                    help="comma-separated ABIs the build must carry, e.g. arm64-v8a,armeabi-v7a (checked, not just listed)")
++    ap.add_argument("--fail-on-extra", action="store_true",
++                    help="also fail if the APK carries an ABI that --expect does not list (a universal APK built by mistake)")
++    ap.add_argument("--quiet", action="store_true", help="only print problems and the verdict line")
++    args = ap.parse_args()
++
++    try:
++        with zipfile.ZipFile(args.apk) as zf:
++            found = libraries(zf)
++    except (OSError, zipfile.BadZipFile) as exc:
++        print(f"apk_abis: cannot read {args.apk}: {exc}", file=sys.stderr)
++        return 2
++
++    abis = [a for a in ABI_ORDER if a in found] + sorted(a for a in found if a not in ABI_ORDER)
++
++    if not args.quiet:
++        print(f"{args.apk}")
++        print(f"  {'ABI':<12} {'BITS':<5} {'CODE':<9} LIBRARIES")
++        for abi in abis:
++            libs = found[abi]
++            bits = "/".join(sorted({str(BITS.get(c, "?")) for _, c, _, _ in libs}))
++            code = "/".join(sorted({n for _, _, _, n in libs}))
++            names = ", ".join(n for n, _, _, _ in libs)
++            print(f"  {abi:<12} {bits:<5} {code:<9} {names}")
++        if not abis:
++            print("  (no lib/<abi>/ entries: this APK has no native code, or it was built with a different layout)")
++
++    problems: list[str] = []
++    for abi in abis:
++        if abi not in ABI_CODE:
++            problems.append(f"{abi} is not an Android ABI name (expected one of {', '.join(ABI_CODE)})")
++            continue
++        want_class, want_machine = ABI_CODE[abi]
++        for name, elf_class, machine, machine_name in found[abi]:
++            if elf_class == 0:
++                problems.append(f"lib/{abi}/{name} is {machine_name}, not an ELF library")
++            elif (elf_class, machine) != (want_class, want_machine):
++                problems.append(
++                    f"lib/{abi}/{name} holds {BITS.get(elf_class, '?')}-bit {machine_name} code, "
++                    f"but a {abi} library must be {BITS[want_class]}-bit and for {MACHINES[want_machine]}")
++
++    expected = [a.strip() for a in args.expect.split(",") if a.strip()]
++    for abi in expected:
++        if abi not in found:
++            problems.append(f"required ABI {abi} is missing (no lib/{abi}/ library in this APK)")
++    if args.fail_on_extra:
++        for abi in abis:
++            if expected and abi not in expected:
++                problems.append(f"unexpected ABI {abi} is in this APK but was not requested")
++
++    has32 = any(ABI_CODE.get(a, (2, 0))[0] == 1 for a in abis)
++    has64 = any(ABI_CODE.get(a, (2, 0))[0] == 2 for a in abis)
++    if has32 and has64:
++        installs = "32-bit and 64-bit devices (universal)"
++    elif has64:
++        installs = "64-bit devices only - 32-bit phones cannot install this APK"
++    elif has32:
++        installs = "32-bit devices only - 64-bit-only devices may refuse it"
++    else:
++        installs = "no device (no native libraries found)"
++
++    if not args.quiet:
++        print(f"  installs on: {installs}")
++
++    for p in problems:
++        print(f"apk_abis: {p}", file=sys.stderr)
++    if problems:
++        return 1
++    print(f"apk_abis: OK - {', '.join(abis) if abis else 'no native libraries'}")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
 -- 
 2.39.5
 
