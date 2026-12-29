@@ -1,4 +1,4 @@
-From 54d4a66ca7bbf18aad794633e8bcedd49a0928c2 Mon Sep 17 00:00:00 2001
+From d67827816f685b7758a7f6cddb6835f09dc2291a Mon Sep 17 00:00:00 2001
 From: Arena Agent <agent@arena.ai>
 Date: Tue, 29 Dec 2026 17:53:03 +0000
 Subject: [PATCH] android: build 32-bit ARM (armeabi-v7a) and verify the ABIs
@@ -7,6 +7,7 @@ Subject: [PATCH] android: build 32-bit ARM (armeabi-v7a) and verify the ABIs
 Android refuses to install an APK that has no library for the device's ABI (INSTALL_FAILED_NO_MATCHING_ABIS, res=-113), so the v1.8.1 APK - lib/arm64-v8a + lib/x86_64 and nothing else - cannot be installed on a 32-bit phone or tablet at all. The native library is machine code: the only fix is to compile it for 32-bit ARM, which is the armeabi-v7a ABI.
 
 - build.gradle.kts: armeabi-v7a joins the default ABI set (one universal APK that installs on 32-bit and 64-bit devices); -PfalconAbis=armeabi-v7a is the 32-bit-only build, -PfalconAbis=arm64-v8a stays the fast device build.
+- CMakeLists.txt: wasm3 is compiled with M3_HAS_TAIL_CALL=0 on armeabi-v7a, because LLVM's 32-bit ARM backend cannot honour the musttail attribute on its opcode dispatch and clang dies in instruction selection (found by the first CI build of this ABI).
 - CMakeLists.txt: armeabi-v7a is built with NEON (-mfpu=neon; the NDK's v7a default is VFPv3-D16, which leaves the world generator and the vertex paths scalar), with FALCON_ANDROID_NEON=OFF for a NEON-less part; and FALCON_VULKAN is forced OFF for 32-bit Android, because vk_core.cpp is written for 64-bit handles and Gradle passes -DFALCON_VULKAN=ON for every ABI. The OpenGL ES 3 and software renderers are unaffected.
 - LauncherActivity: a 32-bit process asks for OpenGL ES instead of Vulkan, so a saved Vulkan setting does not reach a .so that has no Vulkan in it.
 - android.yml: the ABI set is a workflow_dispatch input (default armv7, arm64 and x86_64), the build passes it to Gradle, and the APK check reads the ELF class and e_machine of every lib/<abi>/*.so, so a lib/armeabi-v7a that holds 64-bit code fails CI instead of failing on a phone.
@@ -14,13 +15,13 @@ Android refuses to install an APK that has no library for the device's ABI (INST
 - android/README.md and README.md: the 32-bit build, its limits (no Vulkan, ~2-3 GB of address space) and how to verify an APK.
 ---
  .github/workflows/android.yml                 |  32 +++-
- CMakeLists.txt                                |  24 +++
+ CMakeLists.txt                                |  30 ++++
  README.md                                     |   2 +-
- android/README.md                             |  40 ++++-
+ android/README.md                             |  45 ++++-
  android/app/build.gradle.kts                  |   7 +-
  .../com/falcon/launcher/LauncherActivity.kt   |   9 +-
  tools/apk_abis.py                             | 155 ++++++++++++++++++
- 7 files changed, 254 insertions(+), 15 deletions(-)
+ 7 files changed, 265 insertions(+), 15 deletions(-)
  create mode 100644 tools/apk_abis.py
 
 diff --git a/.github/workflows/android.yml b/.github/workflows/android.yml
@@ -114,10 +115,10 @@ index 73ec4c8..916f3ae 100644
            path: /tmp/apk-out/*.apk
            retention-days: 30
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 969fe71..d802d7c 100644
+index 969fe71..596d14b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -35,6 +35,22 @@ if(ANDROID)
+@@ -35,6 +35,28 @@ if(ANDROID)
      set(CMAKE_C_FLAGS_DEBUG   "-O2 -g1" CACHE STRING "" FORCE)
  endif()
  
@@ -135,12 +136,18 @@ index 969fe71..d802d7c 100644
 +    else()
 +        message(STATUS "Falcon: armeabi-v7a without NEON (scalar/VFP only; FALCON_ANDROID_NEON=OFF)")
 +    endif()
++    # The WebAssembly interpreter (wasm3) marks every interpreter opcode's dispatch as __attribute__((musttail)), and
++    # LLVM's 32-bit ARM backend cannot honour that: clang dies in instruction selection ("failed to perform tail call
++    # elimination on a call site marked musttail") on m3_compile.c. M3_HAS_TAIL_CALL=0 is wasm3's own switch for a target
++    # whose sibling calls cannot be guaranteed: it emits an ordinary call and return instead (one frame deeper, same
++    # result, a little slower) and stops claiming support for the return_call opcodes. No other ARM64/x86 ABI is affected.
++    add_compile_definitions(M3_HAS_TAIL_CALL=0)
 +endif()
 +
  if(ANDROID)
      set(_falcon_tests_default OFF)
  else()
-@@ -159,6 +175,14 @@ else()
+@@ -159,6 +181,14 @@ else()
      set(_falcon_vulkan_default ON)
  endif()
  option(FALCON_VULKAN "Build the Vulkan renderer (the Graphics API setting's second choice)" ${_falcon_vulkan_default})
@@ -169,10 +176,10 @@ index 265ec04..e311172 100644
  ### 📱 Full Android Native Port & Liquid Glass Launcher UI
  - **1:1 Native Android Engine (`sl.as.silklauncher`)**: Bundled `libfalcon_android.so` running in an isolated `:game` process for clean lifecycle management and crash resilience, powered by Mbed TLS with bundled CA certificates and native Android audio (AAudio / OpenSL ES).
 diff --git a/android/README.md b/android/README.md
-index 11572f9..d165114 100644
+index 11572f9..8e32adb 100644
 --- a/android/README.md
 +++ b/android/README.md
-@@ -37,14 +37,52 @@ Full 1:1 Android port of **Falcon Launcher** and the bundled **Falcon C++20 Mine
+@@ -37,14 +37,57 @@ Full 1:1 Android port of **Falcon Launcher** and the bundled **Falcon C++20 Mine
  # Optional: rebuild the Launcher React UI if you edited launcher/ui/src/
  (cd launcher/ui && npm install && npm run build)
  
@@ -207,6 +214,11 @@ index 11572f9..d165114 100644
 +  OpenGL ES 3 and software (CPU) renderers are unaffected.
 +- **NEON is enabled** (`-mfpu=neon`, `-DFALCON_ANDROID_NEON=OFF` to build the scalar version). The NDK's v7a default is
 +  VFPv3-D16 without NEON; every device that can run the app (`minSdk 26`) has NEON.
++- **The WebAssembly interpreter is built without `musttail`** (`M3_HAS_TAIL_CALL=0`). wasm3 marks every opcode dispatch
++  `__attribute__((musttail))`, which LLVM's 32-bit ARM backend cannot satisfy: without the define, clang dies in
++  instruction selection on `m3_compile.c` ("failed to perform tail call elimination on a call site marked musttail") and
++  the ABI does not build at all. wasm3 then emits an ordinary call and return - same result, one frame deeper, slightly
++  slower - and stops claiming support for the `return_call` opcodes.
 +- **Memory**: a 32-bit process sees ~2-3 GB of address space in total, shared by the launcher, the engine, textures and
 +  the JVM-less game heap. On a 1-2 GB device keep the render distance at 6-8, LODs moderate, and avoid 256x/512x
 +  resource packs and heavy shader packs - they run out of addresses rather than of frames.
