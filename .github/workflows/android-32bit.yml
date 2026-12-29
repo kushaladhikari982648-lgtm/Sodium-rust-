@@ -1,0 +1,114 @@
+name: Android 32-bit APK (armeabi-v7a)
+
+# Builds Silk Launcher v1.8.1 from the public upstream tree with the 32-bit port in patches/ applied, and uploads the
+# APKs. It exists because the v1.8.1 APK carries lib/arm64-v8a + lib/x86_64 only, so a 32-bit phone cannot install it at
+# all, and because an Android native library has to be compiled for the ABI it runs on - the 32-bit one cannot be carved
+# out of the 64-bit one. Everything here is a build, not a re-pack: the sources are fetched, the patch is applied, and
+# Gradle + the NDK do the rest.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "patches/**"
+      - ".github/workflows/android-32bit.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-32bit-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The upstream commit the patch in patches/ was written against. Pinned: a 32-bit build that quietly follows main to
+  # a tree the patch no longer matches is a build nobody can reproduce.
+  SILK_REPO: https://github.com/decreased890-del/Silk-Launcher.git
+  SILK_COMMIT: 38c49afd059c046fd7dd128f93ba68af26d567be
+  NDK_VERSION: 27.2.12479018
+
+jobs:
+  build:
+    name: APK (${{ matrix.abis }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # One job per ABI set: the 32-bit phone APK on its own, and the universal APK that keeps 64-bit devices working.
+        abis:
+          - "armeabi-v7a"
+          - "arm64-v8a,armeabi-v7a,x86_64"
+
+    steps:
+      - name: Checkout this repository (the patch + tools)
+        uses: actions/checkout@v4
+
+      - name: Fetch Silk Launcher at the pinned commit and apply the 32-bit port
+        run: |
+          set -euo pipefail
+          git clone --quiet --filter=blob:none "$SILK_REPO" silk
+          git -C silk checkout --quiet "$SILK_COMMIT"
+          echo "upstream: $(git -C silk log -1 --format='%h %s')"
+          git -C silk apply --verbose patches/*.patch
+          echo "--- what the patch changed:"
+          git -C silk diff --stat
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK, NDK and CMake
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platforms;android-35 build-tools;35.0.0 ndk;${{ env.NDK_VERSION }} cmake;3.22.1"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Build debug APK for ${{ matrix.abis }}
+        working-directory: silk/android
+        run: |
+          set -euo pipefail
+          # A failed NDK build prints the compiler error; it is the only thing worth reading out of 5000 lines of Gradle.
+          if ! gradle assembleDebug --stacktrace --console=plain "-PfalconAbis=${{ matrix.abis }}" > /tmp/gradle.log 2>&1; then
+            echo "=== build failed; errors: ==="
+            grep -nE "(fatal )?error:|CMake Error|undefined symbol|ld\.lld:|Execution failed|FAILURE" /tmp/gradle.log | head -40 || true
+            echo "=== tail ==="
+            tail -60 /tmp/gradle.log
+            exit 1
+          fi
+          tail -5 /tmp/gradle.log
+
+      - name: Verify ABIs, ELF headers and signature
+        env:
+          ABIS: ${{ matrix.abis }}
+        run: |
+          set -euo pipefail
+          APK="silk/android/app/build/outputs/apk/debug/app-debug.apk"
+          python3 silk/tools/apk_abis.py "$APK" --expect "$ABIS" --fail-on-extra
+          "${ANDROID_HOME}/build-tools/35.0.0/apksigner" verify --print-certs "$APK"
+          "${ANDROID_HOME}/build-tools/35.0.0/aapt2" dump badging "$APK" | head -3
+
+      - name: Stage versioned APK
+        env:
+          ABIS: ${{ matrix.abis }}
+        run: |
+          set -euo pipefail
+          APK="silk/android/app/build/outputs/apk/debug/app-debug.apk"
+          VERSION=$(grep -oP 'versionName\s*=\s*"\K[^"]+' silk/android/app/build.gradle.kts | head -n1)
+          TAG=$(echo "$ABIS" | tr ',' '-')
+          mkdir -p out
+          cp "$APK" "out/SilkLauncher-Android-${VERSION}-${TAG}-debug.apk"
+          ls -lh out/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SilkLauncher-${{ matrix.abis }}-debug
+          path: out/*.apk
+          retention-days: 30

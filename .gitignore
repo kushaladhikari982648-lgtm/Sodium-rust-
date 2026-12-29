@@ -1,0 +1,4 @@
+upstream/
+work/
+google_drive/
+.venv/
