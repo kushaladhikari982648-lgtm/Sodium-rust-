@@ -14,7 +14,7 @@ on:
       - ".github/workflows/android-32bit.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-32bit-${{ github.ref }}
@@ -92,6 +92,20 @@ jobs:
             exit 1
           fi
           tail -5 /tmp/gradle.log
+
+      - name: Publish the Gradle log on failure (debugging)
+        if: failure()
+        run: |
+          set -uo pipefail
+          [ -f /tmp/gradle.log ] || exit 0
+          git config user.name "ci"
+          git config user.email "ci@users.noreply.github.com"
+          git checkout --orphan "ci-logs-${{ strategy.job-index }}"
+          git rm -rq --cached . || true
+          cp /tmp/gradle.log gradle.log
+          git add -f gradle.log
+          git commit -qm "build log for ${{ matrix.abis }}"
+          git push -f origin "ci-logs-${{ strategy.job-index }}"
 
       - name: Verify ABIs, ELF headers and signature
         env:
