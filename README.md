@@ -29,8 +29,10 @@ Failure [INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, re
 
 `libfalcon_android.so` is compiled ARM machine code, not bytecode: the 32-bit library has to be **built** for 32-bit ARM
 (`armeabi-v7a`), and that is what the patch does - the same sources and the same CMake target, through the NDK's
-`armv7a-linux-androideabi` toolchain, with the two things a 32-bit Android build needs set correctly: no Vulkan renderer
-(it is written for 64-bit handles) and NEON on.
+`armv7a-linux-androideabi` toolchain, with the three things a 32-bit Android build needs set correctly: no Vulkan
+renderer (it is written for 64-bit handles), NEON on, and the WebAssembly interpreter built without `musttail` (LLVM's
+32-bit ARM backend cannot emit it, and clang dies in instruction selection without that switch - see
+[`docs/ANDROID_32BIT.md`](docs/ANDROID_32BIT.md)).
 
 ## The 32-bit APK (built and verified)
 
@@ -46,8 +48,8 @@ signature cannot be installed over it). It installs on 32-bit Android 8.0+ devic
 
 ### Rebuilding, or getting the universal APK
 
-Run the **Android 32-bit APK (armeabi-v7a)** workflow (Actions -> Run workflow). It builds two APKs in parallel and
-uploads them as artifacts (`gh run download <run-id>`):
+Run the **Android 32-bit APK (armeabi-v7a)** workflow (Actions -> Run workflow). It builds two APKs (one job each,
+one ABI at a time) and uploads them as artifacts (`gh run download <run-id>`):
 
 - `SilkLauncher-Android-1.8.1-armeabi-v7a-debug.apk` - 32-bit only: the APK a 32-bit phone installs;
 - `SilkLauncher-Android-1.8.1-arm64-v8a-armeabi-v7a-x86_64-debug.apk` - universal: installs on 32-bit **and** 64-bit

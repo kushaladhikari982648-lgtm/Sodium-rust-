@@ -105,6 +105,9 @@ the `FALCON_VULKAN=OFF` decision above showing up in the artefact. `JNI_OnLoad` 
 are exported, so the Java side can reach the library.
 
 The same run also produced the universal APK (`arm64-v8a,armeabi-v7a,x86_64`), which installs on both kinds of device.
+The workflow's final form (each ABI built one at a time, `--max-workers=2`, after the three-ABI job ran the 4-core runner
+out of memory once) is run [52599191879](https://github.com/kushaladhikari982648-lgtm/Sodium-rust-/actions/runs/52599191879),
+also green for both jobs.
 
 ### Two build blockers found on the way (both in the patch)
 
