@@ -76,7 +76,9 @@ jobs:
         run: |
           set -uo pipefail
           command -v gradle || echo "gradle NOT on PATH"
-          gradle assembleDebug --stacktrace --console=plain "-PfalconAbis=${{ matrix.abis }}" > /tmp/gradle.log 2>&1
+          # --max-workers=2: one ABI's CMake/ninja build at a time. Three ABIs (the universal job) each driving ninja
+          # with one job per core ran the 4-core runner out of memory once, killing a compiler mid-build.
+          gradle assembleDebug --stacktrace --console=plain --max-workers=2 "-PfalconAbis=${{ matrix.abis }}" > /tmp/gradle.log 2>&1
           STATUS=$?
           echo "gradle exit: $STATUS, log lines: $(wc -l < /tmp/gradle.log)"
           if [ "$STATUS" -ne 0 ]; then
@@ -87,7 +89,7 @@ jobs:
             echo "=== tail ==="
             tail -80 /tmp/gradle.log
             # The log tail as an annotation: the job log download needs blob storage, an annotation comes from the API.
-            MSG=$(tail -c 2500 /tmp/gradle.log | sed -e 's/%/%25/g' -e 's/\r//g' | tr '\n' '|')
+            MSG=$(tail -c 900 /tmp/gradle.log | sed -e 's/%/%25/g' -e 's/\r//g' | tr '\n' '%0A')
             echo "::error title=BuildFailure::${MSG}"
             exit 1
           fi
