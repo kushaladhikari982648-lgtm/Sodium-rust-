@@ -32,16 +32,26 @@ Failure [INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, re
 `armv7a-linux-androideabi` toolchain, with the two things a 32-bit Android build needs set correctly: no Vulkan renderer
 (it is written for 64-bit handles) and NEON on.
 
-## Get the APKs
+## The 32-bit APK (built and verified)
 
-Run the **Android 32-bit APK (armeabi-v7a)** workflow (Actions -> Run workflow). It builds, in parallel:
+**[SilkLauncher-Android-1.8.1-armeabi-v7a-debug.apk](https://drive.google.com/file/d/13aERb_GtyCIOI-gsNqqPlcHq659c3jHf/view)**
+- 16,578,323 bytes, SHA-256 `7a3195ea930d4cd8baae526cc94d41abc75b0f3b0b461c13c8da0616a9ce2bd2`, package
+`sl.as.silklauncher` 1.8.1 (versionCode 10801, minSdk 26), one ABI: `lib/armeabi-v7a/libfalcon_android.so` (ELF32 ARM,
+soft-float, `JNI_OnLoad` exported, no `libvulkan.so`) + `libc++_shared.so`. Built by CI run
+[52593321931](https://github.com/kushaladhikari982648-lgtm/Sodium-rust-/actions/runs/52593321931) from upstream
+`38c49af` + the patch in this repository.
 
-- `SilkLauncher-Android-1.8.1-armeabi-v7a-debug.apk` - 32-bit only: the APK a 32-bit phone installs.
+Debug-signed with Gradle's standard debug key, so uninstall any existing Silk Launcher / Play copy first (a different
+signature cannot be installed over it). It installs on 32-bit Android 8.0+ devices.
+
+### Rebuilding, or getting the universal APK
+
+Run the **Android 32-bit APK (armeabi-v7a)** workflow (Actions -> Run workflow). It builds two APKs in parallel and
+uploads them as artifacts (`gh run download <run-id>`):
+
+- `SilkLauncher-Android-1.8.1-armeabi-v7a-debug.apk` - 32-bit only: the APK a 32-bit phone installs;
 - `SilkLauncher-Android-1.8.1-arm64-v8a-armeabi-v7a-x86_64-debug.apk` - universal: installs on 32-bit **and** 64-bit
   devices, so it is the one to hand to someone whose phone you do not know.
-
-Both are debug-signed (Gradle's standard debug key). Uninstall an existing Silk Launcher/Play build first; a different
-signature cannot be installed over it.
 
 ## Build it yourself
 

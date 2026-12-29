@@ -68,6 +68,56 @@ Windows 2000/XP), and no NEON intrinsics or AArch64-specific code exist to port.
 
 ---
 
+## 2b. Result: the 32-bit APK builds and verifies
+
+The port was built by CI against upstream `38c49af` (run
+[52593321931](https://github.com/kushaladhikari982648-lgtm/Sodium-rust-/actions/runs/52593321931), both jobs green):
+
+| | |
+| --- | --- |
+| File | `SilkLauncher-Android-1.8.1-armeabi-v7a-debug.apk` |
+| Size | 16,578,323 bytes (the arm64 APK alone carries 16.3 MB of arm64 code; this one is the whole app) |
+| SHA-256 | `7a3195ea930d4cd8baae526cc94d41abc75b0f3b0b461c13c8da0616a9ce2bd2` |
+| Package | `sl.as.silklauncher`, versionName `1.8.1`, versionCode `10801`, minSdk 26, targetSdk 35 |
+| Libraries | `lib/armeabi-v7a/libfalcon_android.so` (11,414,884 B), `lib/armeabi-v7a/libc++_shared.so` |
+| Signature | APK Signing Block present (v2/v3, AGP debug key; no v1 JAR signature, which is normal for AGP 8 and fine at minSdk 26) |
+
+`tools/apk_abis.py` on the built file:
+
+```
+  ABI          BITS  CODE      LIBRARIES
+  armeabi-v7a  32    arm       libc++_shared.so, libfalcon_android.so
+  installs on: 32-bit devices only - 64-bit-only devices may refuse it
+apk_abis: OK - armeabi-v7a
+```
+
+`readelf -h` on `libfalcon_android.so` from the APK:
+
+```
+Class: ELF32          Machine: ARM
+Type:  DYN (Shared object file)
+Flags: 0x5000200, Version5 EABI, soft-float ABI
+```
+
+and its `DT_NEEDED` list is the 32-bit Android set the sources ask for: `libandroid.so`, `liblog.so`, `libEGL.so`,
+`libGLESv3.so`, `libOpenSLES.so`, `libdl.so`, `libm.so`, `libc++_shared.so`, `libc.so` - **no `libvulkan.so`**, which is
+the `FALCON_VULKAN=OFF` decision above showing up in the artefact. `JNI_OnLoad` and 19 `Java_com_falcon_*` entry points
+are exported, so the Java side can reach the library.
+
+The same run also produced the universal APK (`arm64-v8a,armeabi-v7a,x86_64`), which installs on both kinds of device.
+
+### Two build blockers found on the way (both in the patch)
+
+1. `git -C silk apply patches/*.patch` - the patch path resolves inside `silk/`; CI needs the absolute path.
+2. **wasm3 cannot be compiled for 32-bit ARM with clang as-is**: the interpreter marks every opcode dispatch
+   `__attribute__((musttail))` and LLVM's ARM backend dies in instruction selection - `fatal error: error in backend:
+   failed to perform tail call elimination on a call site marked musttail` on `m3_compile.c`. `M3_HAS_TAIL_CALL=0`
+   (wasm3's own switch) makes it emit an ordinary call and return instead: same results, one extra frame, slightly
+   slower dispatch, and wasm `return_call` opcodes are no longer claimed. Without that define `armeabi-v7a` does not
+   build at all.
+
+---
+
 ## 3. Building
 
 ### GitHub Actions (what `.github/workflows/android-32bit.yml` does)

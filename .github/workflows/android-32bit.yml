@@ -14,7 +14,7 @@ on:
       - ".github/workflows/android-32bit.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-32bit-${{ github.ref }}
@@ -93,20 +93,6 @@ jobs:
           fi
           tail -5 /tmp/gradle.log
 
-      - name: Publish the Gradle log on failure (debugging)
-        if: failure()
-        run: |
-          set -uo pipefail
-          [ -f /tmp/gradle.log ] || exit 0
-          git config user.name "ci"
-          git config user.email "ci@users.noreply.github.com"
-          git checkout --orphan "ci-logs-${{ strategy.job-index }}"
-          git rm -rq --cached . || true
-          cp /tmp/gradle.log gradle.log
-          git add -f gradle.log
-          git commit -qm "build log for ${{ matrix.abis }}"
-          git push -f origin "ci-logs-${{ strategy.job-index }}"
-
       - name: Verify ABIs, ELF headers and signature
         env:
           ABIS: ${{ matrix.abis }}
@@ -128,19 +114,6 @@ jobs:
           mkdir -p out
           cp "$APK" "out/SilkLauncher-Android-${VERSION}-${TAG}-debug.apk"
           ls -lh out/
-
-      - name: Publish the 32-bit APK to the ci-apk branch
-        if: success() && matrix.abis == 'armeabi-v7a'
-        run: |
-          set -euo pipefail
-          git config user.name ci
-          git config user.email ci@users.noreply.github.com
-          git checkout --orphan ci-apk
-          git rm -rq --cached . || true
-          cp out/*.apk ./
-          git add -f ./*.apk
-          git commit -qm "APK $(date -u +%FT%TZ) ${{ matrix.abis }}"
-          git push -f origin ci-apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
