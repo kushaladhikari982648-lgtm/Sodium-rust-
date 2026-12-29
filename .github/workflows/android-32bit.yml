@@ -74,13 +74,18 @@ jobs:
       - name: Build debug APK for ${{ matrix.abis }}
         working-directory: silk/android
         run: |
-          set -euo pipefail
-          # A failed NDK build prints the compiler error; it is the only thing worth reading out of 5000 lines of Gradle.
-          if ! gradle assembleDebug --stacktrace --console=plain "-PfalconAbis=${{ matrix.abis }}" > /tmp/gradle.log 2>&1; then
+          set -uo pipefail
+          gradle assembleDebug --stacktrace --console=plain "-PfalconAbis=${{ matrix.abis }}" > /tmp/gradle.log 2>&1
+          STATUS=$?
+          if [ "$STATUS" -ne 0 ]; then
             echo "=== build failed; errors: ==="
-            grep -nE "(fatal )?error:|CMake Error|undefined symbol|ld\.lld:|Execution failed|FAILURE" /tmp/gradle.log | head -40 || true
+            grep -nE "(fatal )?error:|CMake Error|undefined symbol|ld\.lld:|Execution failed|What went wrong|FAILURE:|Could not (resolve|find|download)" /tmp/gradle.log | head -40 || true
             echo "=== tail ==="
             tail -60 /tmp/gradle.log
+            # The compiler error, as an annotation: the job log download of a run is not always reachable from where
+            # this is read, and an annotation is (annotations come from api.github.com, the logs from blob storage).
+            MSG=$(grep -E "(fatal )?error:|CMake Error|undefined symbol|ld\.lld:|Execution failed|What went wrong|FAILURE:|Could not (resolve|find|download)" /tmp/gradle.log | head -14 | sed -e 's/%/%25/g' -e 's/\r//g' | tr '\n' '|')
+            echo "::error title=BuildFailure::${MSG:0:3800}"
             exit 1
           fi
           tail -5 /tmp/gradle.log
